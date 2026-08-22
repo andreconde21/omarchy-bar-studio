@@ -41,5 +41,5 @@ Profiles capture every section, the bar position, transparency and the center an
 ## Install
 
 ```bash
-omarchy plugin add <repo-url> --enable --yes
+omarchy plugin add https://github.com/andreconde21/omarchy-bar-studio.git --enable --yes
 ```
