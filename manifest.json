@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "andreconde.bar-studio",
+  "name": "Bar Studio",
+  "version": "0.1.0",
+  "author": "André Conde",
+  "license": "MIT",
+  "description": "Visual editor for the Omarchy bar: move widgets between left, center and right, reorder them, collapse them into the tray drawer, and switch between saved layout profiles.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Bar Studio",
+    "description": "Arrange the bar without editing shell.json.",
+    "category": "Desktop",
+    "aliases": ["bar-studio", "bar-editor", "layout"],
+    "allowMultiple": false,
+    "defaults": {
+      "profilesJson": "[]"
+    },
+    "schema": [
+      { "key": "profilesJson", "type": "string", "label": "Saved layout profiles (JSON)", "defaultValue": "[]" }
+    ]
+  }
+}
