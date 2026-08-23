@@ -43,3 +43,15 @@ Profiles capture every section, the bar position, transparency and the center an
 ```bash
 omarchy plugin add https://github.com/andreconde21/omarchy-bar-studio.git --enable --yes
 ```
+
+## Remove
+
+```bash
+omarchy plugin remove andreconde.bar-studio --yes
+```
+
+Removing the plugin leaves your bar exactly as it is — it only takes away the editor. Layout profiles live on the widget's own entry in `shell.json` and go with it.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
