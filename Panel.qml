@@ -224,16 +224,23 @@ Panel {
     var key = String(id)
     mutate(function(config) {
       ensureBarShape(config)
+      // A layout entry *is* the widget's settings record — the host writes
+      // {id, ...settings} into it. Carry the whole object across instead of
+      // replacing it with a bare id, or collapsing silently wipes every
+      // setting the widget had.
+      var record = null
       for (var s = 0; s < root.sections.length; s++) {
         var arr = config.bar.layout[root.sections[s]]
         for (var i = arr.length - 1; i >= 0; i--)
-          if (arr[i] && String(arr[i].id) === key) arr.splice(i, 1)
+          if (arr[i] && String(arr[i].id) === key) { record = arr[i]; arr.splice(i, 1) }
       }
+      if (!record) record = { id: key }
 
-      var alreadyListed = false
+      var existing = -1
       for (var p = 0; p < config.plugins.length; p++)
-        if (config.plugins[p] && String(config.plugins[p].id) === key) alreadyListed = true
-      if (!alreadyListed) config.plugins.push({ id: key })
+        if (config.plugins[p] && String(config.plugins[p].id) === key) existing = p
+      if (existing >= 0) config.plugins[existing] = record
+      else config.plugins.push(record)
 
       for (var t = 0; t < root.sections.length; t++) {
         var section = config.bar.layout[root.sections[t]]
@@ -263,7 +270,17 @@ Panel {
           section[j].hosted = hosted
         }
       }
-      config.bar.layout.right.push({ id: key })
+      // Take the settings record back out of plugins[] rather than pushing a
+      // bare id, and remove that entry: a leftover plugins[] record keeps
+      // isEnabled() true, which makes a later "Add widget" silently no-op.
+      var record = { id: key }
+      for (var p = config.plugins.length - 1; p >= 0; p--) {
+        if (config.plugins[p] && String(config.plugins[p].id) === key) {
+          record = config.plugins[p]
+          config.plugins.splice(p, 1)
+        }
+      }
+      config.bar.layout.right.push(record)
     })
   }
 
@@ -387,6 +404,11 @@ Panel {
       config.bar.transparent = profile.transparent === true
       config.bar.centerAnchor = String(profile.centerAnchor || "")
     })
+    // mutate() writes shell.json directly, so the widget registry never hears
+    // about it. Without this, a widget that had been removed and is restored
+    // by a profile has no component and renders as an empty slot until
+    // something else touches the registry.
+    if (registry && typeof registry.pluginsChanged === "function") registry.pluginsChanged()
     selectedId = ""
     selectedSection = ""
   }
