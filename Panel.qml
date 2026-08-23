@@ -271,13 +271,56 @@ Panel {
 
   // ---------------------------------------------------------------- profiles
 
+  // Ceilings for stored profiles. These live in shell.json, which any tool can
+  // write, and every profile read here is deep-copied and instantiated as QML
+  // objects in a shell process that never restarts — so the payload is bounded
+  // at the parse boundary rather than trusted.
+  readonly property int maxProfilesBytes: 256 * 1024
+  readonly property int maxProfiles: 24
+  readonly property int maxSectionEntries: 60
+
+  function clampLayout(layout) {
+    var out = { left: [], center: [], right: [] }
+    if (!layout || typeof layout !== "object") return out
+    for (var s = 0; s < sections.length; s++) {
+      var key = sections[s]
+      var arr = layout[key]
+      if (!(arr instanceof Array)) continue
+      var limit = Math.min(arr.length, maxSectionEntries)
+      for (var i = 0; i < limit; i++) {
+        var entry = arr[i]
+        if (!entry || typeof entry !== "object" || !entry.id) continue
+        out[key].push(entry)
+      }
+    }
+    return out
+  }
+
   function parseProfiles() {
+    var raw = String(setting("profilesJson", "[]"))
+    if (raw.length > maxProfilesBytes) return []
+    var parsed
     try {
-      var parsed = JSON.parse(String(setting("profilesJson", "[]")))
-      return parsed instanceof Array ? parsed : []
+      parsed = JSON.parse(raw)
     } catch (e) {
       return []
     }
+    if (!(parsed instanceof Array)) return []
+
+    var out = []
+    var limit = Math.min(parsed.length, maxProfiles)
+    for (var i = 0; i < limit; i++) {
+      var profile = parsed[i]
+      if (!profile || typeof profile !== "object") continue
+      out.push({
+        name: String(profile.name || "Unnamed").substring(0, 60),
+        position: String(profile.position || "top"),
+        transparent: profile.transparent === true,
+        centerAnchor: String(profile.centerAnchor || ""),
+        layout: clampLayout(profile.layout)
+      })
+    }
+    return out
   }
 
   readonly property var profiles: parseProfiles()
@@ -321,7 +364,9 @@ Panel {
     if (!profile || !profile.layout) return
     mutate(function(config) {
       ensureBarShape(config)
-      config.bar.layout = JSON.parse(JSON.stringify(profile.layout))
+      // parseProfiles() already clamped this, but the write path re-clamps so a
+      // profile can never widen the layout beyond the ceiling.
+      config.bar.layout = JSON.parse(JSON.stringify(root.clampLayout(profile.layout)))
       config.bar.position = String(profile.position || "top")
       config.bar.transparent = profile.transparent === true
       config.bar.centerAnchor = String(profile.centerAnchor || "")
