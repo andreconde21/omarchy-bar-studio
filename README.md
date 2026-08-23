@@ -18,7 +18,10 @@ Edits go through the same helpers the bar's own drag gestures use, so a change m
 ## Requirements
 
 - Omarchy 4 / Quickshell plugin support
-- A tray widget on the bar (`omarchy.tray` or a clone) if you want the collapse feature
+- For the collapse feature: a tray widget that reads a `hosted` array from its own layout entry.
+  **The stock `omarchy.tray` does not** — it honours only `pinned` and `hidden`. With the stock tray,
+  collapsing hides the widget from the bar and keeps it enabled, but it will not appear inside the
+  drawer; use Bar Studio's own "Collapsed in tray" list to put it back.
 
 ## Configuration
 
@@ -35,7 +38,7 @@ Profiles capture every section, the bar position, transparency and the center an
 
 ## Notes
 
-- "Collapse into tray drawer" removes the widget from the visible layout, keeps it enabled through a top-level `plugins[]` entry, and lists it in the tray's `hosted` array. That is the tray's own contract, so the widget keeps working inside the drawer.
+- "Collapse into tray drawer" removes the widget from the visible layout, keeps it enabled through a top-level `plugins[]` entry, and adds it to the tray entry's `hosted` array. Whether it then *appears* in the drawer depends on the tray implementation reading that array — the stock tray does not (see Requirements). Either way the widget stays enabled and Bar Studio can restore it.
 - Removing a widget disables it. Adding it back from the searchable list re-enables it in the section you pick.
 
 ## Install

@@ -43,6 +43,18 @@ Panel {
 
   // ------------------------------------------------------------- layout reads
 
+
+  // Values reaching Button labels, tooltips, Dropdown triggers and PanelHero
+  // details are rendered by qs.Ui components that declare no textFormat, so Qt
+  // treats them as AutoText and interprets markup. Anything that did not come
+  // from this plugin's own source is stripped of angle brackets and bounded
+  // before it is displayed.
+  function safeText(value, limit) {
+    return String(value === undefined || value === null ? "" : value)
+      .replace(/[<>]/g, "")
+      .substring(0, limit === undefined ? 160 : limit)
+  }
+
   function entriesIn(section) {
     var layout = barConfig.layout
     var arr = layout ? layout[section] : null
@@ -68,8 +80,9 @@ Panel {
       var meta = manifest.barWidget || {}
       return String(meta.displayName || manifest.name || id)
     }
-    // Custom command/qml modules have no manifest; show the raw id.
-    return String(id)
+    // Custom command/qml modules have no manifest; show the raw id, which
+    // came from shell.json and is therefore untrusted.
+    return safeText(id, 80)
   }
 
   function categoryOf(id) {
@@ -143,7 +156,10 @@ Panel {
     var entry = trayEntry()
     var hosted = entry && entry.hosted instanceof Array ? entry.hosted : []
     var out = []
-    for (var i = 0; i < hosted.length; i++) out.push(String(hosted[i]))
+    // Bounded like profiles are: this list comes straight from shell.json and
+    // each element instantiates a delegate tree.
+    var limit = Math.min(hosted.length, maxSectionEntries)
+    for (var i = 0; i < limit; i++) out.push(String(hosted[i]))
     return out
   }
 
@@ -543,7 +559,7 @@ Panel {
                     fontFamily: root.fontFamily
                     fontSize: Style.font.bodySmall
                     text: root.displayName(widgetRow.modelData.id)
-                    tooltipText: widgetRow.modelData.id + "\nClick for section, remove and collapse options"
+                    tooltipText: root.safeText(widgetRow.modelData.id, 80) + "\nClick for section, remove and collapse options"
                     onClicked: {
                       if (widgetRow.isSelected) {
                         root.selectedId = ""
@@ -667,7 +683,7 @@ Panel {
               fontFamily: root.fontFamily
               fontSize: Style.font.bodySmall
               text: root.displayName(modelData)
-              tooltipText: String(modelData)
+              tooltipText: root.safeText(modelData, 80)
               onClicked: root.releaseFromTray(modelData)
             }
 
@@ -749,7 +765,7 @@ Panel {
               foreground: root.foreground
               fontFamily: root.fontFamily
               fontSize: Style.font.bodySmall
-              text: String(modelData.name) + "   ·   " + root.profileWidgetCount(modelData) + " widgets · " + String(modelData.position || "top")
+              text: root.safeText(modelData.name, 60) + "   ·   " + root.profileWidgetCount(modelData) + " widgets · " + root.safeText(modelData.position || "top", 10)
               tooltipText: "Apply this layout"
               onClicked: root.applyProfile(index)
             }
