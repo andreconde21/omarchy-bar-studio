@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
@@ -18,14 +19,45 @@ Panel {
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
   readonly property var shellHost: bar ? bar.shell : null
+  // Omarchy 4 exposes a scoped shell API to third-party bars. It publishes
+  // barConfig, but deliberately does not publish shellConfig/pluginRegistry.
   readonly property var registry: shellHost ? shellHost.pluginRegistry : null
+  readonly property bool canEditHostedPlugins: !!(shellHost && shellHost.shellConfig && registry)
+  property var catalogEntries: []
+  property bool catalogLoaded: false
 
   // Bound to the live config so the panel redraws the moment anything writes
   // shell.json — including a drag on the bar while this panel is open.
   readonly property var barConfig: {
-    var config = shellHost ? shellHost.shellConfig : null
-    return config && config.bar ? config.bar : ({})
+    if (!shellHost) return ({})
+    var config = shellHost.shellConfig
+    return config && config.bar ? config.bar : (shellHost.barConfig || ({}))
   }
+
+  Process {
+    id: catalogProcess
+    command: ["omarchy-plugin-catalog"]
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var entries = JSON.parse(text)
+          root.catalogEntries = entries instanceof Array ? entries : []
+          root.catalogLoaded = true
+        } catch (error) {
+          root.catalogEntries = []
+          root.catalogLoaded = false
+        }
+      }
+    }
+  }
+
+  function refreshCatalog() {
+    if (!catalogProcess.running) catalogProcess.running = true
+  }
+
+  Component.onCompleted: refreshCatalog()
 
   readonly property string barPosition: String(barConfig.position || "top")
   readonly property bool barTransparent: barConfig.transparent === true
@@ -39,7 +71,10 @@ Panel {
   property string addSection: "right"
   property string profileName: ""
 
-  onOpenedChanged: if (opened) { selectedId = ""; selectedSection = ""; profileName = "" }
+  onOpenedChanged: if (opened) {
+    selectedId = ""; selectedSection = ""; profileName = ""
+    refreshCatalog()
+  }
 
   // ------------------------------------------------------------- layout reads
 
@@ -70,6 +105,8 @@ Panel {
   readonly property int totalWidgets: entriesIn("left").length + entriesIn("center").length + entriesIn("right").length
 
   function manifestFor(id) {
+    for (var i = 0; i < catalogEntries.length; i++)
+      if (catalogEntries[i] && String(catalogEntries[i].id) === String(id)) return catalogEntries[i]
     var plugins = registry ? registry.installedPlugins : null
     return plugins ? plugins[String(id)] || null : null
   }
@@ -101,13 +138,10 @@ Panel {
 
   // Installed bar widgets that are not on the bar right now.
   readonly property var availableWidgets: {
-    var revision = registry ? registry.registryRevision : 0
-    var config = barConfig
-    var plugins = registry ? registry.installedPlugins : null
-    if (!plugins) return []
     var out = []
-    for (var id in plugins) {
-      var manifest = plugins[id]
+    for (var i = 0; i < catalogEntries.length; i++) {
+      var manifest = catalogEntries[i]
+      var id = manifest ? String(manifest.id || "") : ""
       if (!manifest || !(manifest.kinds instanceof Array)) continue
       if (manifest.kinds.indexOf("bar-widget") === -1) continue
       if (isPlaced(id)) continue
@@ -177,7 +211,7 @@ Panel {
       config.bar.layout = { left: [], center: [], right: [] }
     for (var s = 0; s < sections.length; s++)
       if (!(config.bar.layout[sections[s]] instanceof Array)) config.bar.layout[sections[s]] = []
-    if (!(config.plugins instanceof Array)) config.plugins = []
+    if (canEditHostedPlugins && !(config.plugins instanceof Array)) config.plugins = []
     return config
   }
 
@@ -207,20 +241,18 @@ Panel {
   }
 
   function removeWidget(id) {
-    if (!registry || typeof registry.setEnabled !== "function") return
-    registry.setEnabled(String(id), false)
+    Quickshell.execDetached(["omarchy", "plugin", "disable", String(id)])
     if (selectedId === String(id)) { selectedId = ""; selectedSection = "" }
   }
 
   function addWidget(id, section) {
-    if (!registry || typeof registry.setEnabled !== "function") return
-    registry.setEnabled(String(id), true, { section: String(section) })
+    Quickshell.execDetached(["omarchy", "bar", "put", String(id), "--section", String(section)])
   }
 
   // Collapse: drop the widget from the visible layout, keep it enabled through
   // a top-level plugins[] entry, and list it in the tray's hosted array.
   function collapseIntoTray(id) {
-    if (trayHostId === "") return
+    if (!canEditHostedPlugins || trayHostId === "") return
     var key = String(id)
     mutate(function(config) {
       ensureBarShape(config)
@@ -257,6 +289,7 @@ Panel {
   }
 
   function releaseFromTray(id) {
+    if (!canEditHostedPlugins) return
     var key = String(id)
     mutate(function(config) {
       ensureBarShape(config)
@@ -359,10 +392,17 @@ Panel {
   readonly property var profiles: parseProfiles()
 
   function persistProfiles(list) {
-    if (!shellHost || typeof shellHost.updateEntryInline !== "function") return
-    shellHost.updateEntryInline(root.moduleName, {
-      id: root.moduleName,
-      profilesJson: JSON.stringify(list)
+    var serialized = JSON.stringify(list)
+    if (serialized.length > maxProfilesBytes) return
+    mutate(function(config) {
+      ensureBarShape(config)
+      for (var s = 0; s < root.sections.length; s++) {
+        var entries = config.bar.layout[root.sections[s]]
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i] && String(entries[i].id) === root.moduleName)
+            entries[i].profilesJson = serialized
+        }
+      }
     })
   }
 
@@ -408,7 +448,7 @@ Panel {
     // about it. Without this, a widget that had been removed and is restored
     // by a profile has no component and renders as an empty slot until
     // something else touches the registry.
-    if (registry && typeof registry.pluginsChanged === "function") registry.pluginsChanged()
+    Quickshell.execDetached(["omarchy-shell", "shell", "rescanPlugins"])
     selectedId = ""
     selectedSection = ""
   }
@@ -640,7 +680,7 @@ Panel {
                     spacing: Style.space(4)
 
                     Button {
-                      width: root.trayHostId !== "" && widgetRow.modelData.id !== root.trayHostId
+                      width: root.canEditHostedPlugins && root.trayHostId !== "" && widgetRow.modelData.id !== root.trayHostId
                         ? (parent.width - parent.spacing) / 2
                         : parent.width
                       text: "󰅖  Remove"
@@ -653,7 +693,7 @@ Panel {
                     }
 
                     Button {
-                      visible: root.trayHostId !== "" && widgetRow.modelData.id !== root.trayHostId
+                      visible: root.canEditHostedPlugins && root.trayHostId !== "" && widgetRow.modelData.id !== root.trayHostId
                       width: (parent.width - parent.spacing) / 2
                       text: "󰅀  Collapse"
                       bordered: true
@@ -699,6 +739,7 @@ Panel {
 
             Button {
               width: parent.width - Style.space(40)
+              enabled: root.canEditHostedPlugins
               leftAlign: true
               bordered: true
               foreground: root.foreground
@@ -711,12 +752,23 @@ Panel {
 
             PanelActionButton {
               iconText: "󰁞"
+              enabled: root.canEditHostedPlugins
               tooltipText: "Put back on the bar"
               foreground: root.foreground
               fontFamily: root.fontFamily
               onClicked: root.releaseFromTray(modelData)
             }
           }
+        }
+
+        Text {
+          visible: root.hostedIds.length > 0 && !root.canEditHostedPlugins
+          width: parent.width
+          text: "The current bar does not expose tray hosting controls to Bar Studio."
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
         }
 
         // --------------------------------------------------------------- add
@@ -755,7 +807,8 @@ Panel {
         Text {
           visible: root.availableWidgets.length === 0
           width: parent.width
-          text: "Every installed bar widget is already placed."
+          text: root.catalogLoaded ? "Every installed bar widget is already placed."
+            : "The installed widget catalog is unavailable."
           color: root.dim
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
